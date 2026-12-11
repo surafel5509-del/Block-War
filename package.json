@@ -1,0 +1,23 @@
+{
+  "name": "block-war",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "BLOCK WAR — 3D voxel FPS with offline bots + 8-player online multiplayer",
+  "workspaces": ["client", "server"],
+  "scripts": {
+    "dev:client": "npm run dev --workspace=client",
+    "dev:server": "npm run dev --workspace=server",
+    "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
+    "build:client": "npm run build --workspace=client",
+    "start:server": "npm run start --workspace=server",
+    "test:multiplayer": "node server/test-multiplayer.mjs",
+    "install:all": "npm install && npm install --workspace=client && npm install --workspace=server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
