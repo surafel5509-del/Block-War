@@ -33,14 +33,28 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 400);
     this.camera.position.set(0, 1.7, 0);
     this.scene.add(this.camera);
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', stencil: false });
     this.renderer.setSize(innerWidth, innerHeight);
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.settings.graphics === 'low' ? 1 : this.settings.graphics === 'medium' ? 1.5 : 2));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.settings.graphics === 'low' ? 1 : this.settings.graphics === 'medium' ? 1.35 : 1.75));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.shadowMap.enabled = this.settings.graphics !== 'low';
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.container.appendChild(this.renderer.domElement);
-    this.ambient = new THREE.AmbientLight(0xffffff, 0.75);
+    this.hemi = new THREE.HemisphereLight(0xa9c9f7, 0x4f3d2a, 1.5);
+    this.scene.add(this.hemi);
+    this.ambient = new THREE.AmbientLight(0xffffff, 0.26);
     this.scene.add(this.ambient);
-    this.sun = new THREE.DirectionalLight(0xfff2d0, 1.1);
-    this.sun.position.set(40, 80, 20);
+    this.sun = new THREE.DirectionalLight(0xffe2b1, 3.1);
+    this.sun.position.set(-34, 52, 24);
+    this.sun.castShadow = this.settings.graphics !== 'low';
+    this.sun.shadow.mapSize.set(this.settings.graphics === 'high' ? 2048 : 1024, this.settings.graphics === 'high' ? 2048 : 1024);
+    this.sun.shadow.camera.left = -72; this.sun.shadow.camera.right = 72;
+    this.sun.shadow.camera.top = 72; this.sun.shadow.camera.bottom = -72;
+    this.sun.shadow.bias = -0.00018;
+    this.sun.shadow.normalBias = 0.025;
+    this.sun.shadow.camera.updateProjectionMatrix();
     this.scene.add(this.sun);
     this.effects = new Effects(this.scene);
     this.viewModel = new ViewModel(this.camera);
@@ -53,7 +67,31 @@ export class Game {
   }
 
   // ---------- lifecycle ----------
+  showMenuPreview(mapId = 'city') {
+    if (this.running || this.menuPreview) return;
+    this._cleanup();
+    this.menuPreview = true;
+    this.viewModel.group.visible = false;
+    this._setupWorld(mapId);
+    this.camera.fov = 55;
+    this.camera.updateProjectionMatrix();
+    this._menuTime = 0;
+    const render = () => {
+      if (!this.menuPreview || this.running) return;
+      requestAnimationFrame(render);
+      const t = this._menuTime += 0.0022;
+      this.camera.position.set(Math.sin(t) * 42, 20 + Math.sin(t * 0.55) * 1.4, Math.cos(t) * 42);
+      this.camera.lookAt(0, 2.6, 0);
+      this.world?.update(1 / 60);
+      this.renderer.render(this.scene, this.camera);
+    };
+    render();
+  }
   startOffline(opts) {
+    this.menuPreview = false;
+    this.viewModel.group.visible = true;
+    this.camera.fov = 75;
+    this.camera.updateProjectionMatrix();
     this._cleanup();
     this.mode = 'offline';
     this.mapId = opts.mapId;
@@ -72,6 +110,10 @@ export class Game {
     this.audio.startMusic();
   }
   startOnline(net, opts) {
+    this.menuPreview = false;
+    this.viewModel.group.visible = true;
+    this.camera.fov = 75;
+    this.camera.updateProjectionMatrix();
     this._cleanup();
     this.mode = 'online';
     this.net = net;
@@ -88,10 +130,13 @@ export class Game {
   }
   stop() {
     this.running = false;
+    this.menuPreview = false;
     this._cleanup();
     this._hudShow(false);
     this.audio.stopMusic();
     document.exitPointerLock?.();
+    this.viewModel.group.visible = false;
+    this.showMenuPreview('city');
   }
   _cleanup() {
     if (this.world) { this.world.dispose(); this.world = null; }
@@ -102,10 +147,17 @@ export class Game {
     this._unbindNet();
   }
   _setupWorld(mapId) {
-    const meta = { city: 0x87b5e0, desert: 0xf2c97d, forest: 0x9fd4a8 }[mapId] || 0x87b5e0;
-    this.scene.background = new THREE.Color(meta);
-    this.scene.fog = new THREE.Fog(meta, 60, 160);
-    this.world = new World(this.scene, mapId);
+    const skies = {
+      city: { sky: 0xa8bbd1, fog: 0x9daec0, ground: 0x726c60, hemi: 0xc7dcff, sun: 0xffd7a1 },
+      desert: { sky: 0xe7c990, fog: 0xc9a976, ground: 0x9b7543, hemi: 0xffe6b6, sun: 0xffc36a },
+      forest: { sky: 0x91a994, fog: 0x73836f, ground: 0x485d3a, hemi: 0xc8e7cd, sun: 0xffe0ab }
+    };
+    const tone = skies[mapId] || skies.city;
+    this.scene.background = new THREE.Color(tone.sky);
+    this.scene.fog = new THREE.FogExp2(tone.fog, mapId === 'forest' ? 0.006 : 0.0045);
+    this.hemi.color.setHex(tone.hemi);
+    this.sun.color.setHex(tone.sun);
+    this.world = new World(this.scene, mapId, this.settings.graphics);
   }
   _resetPlayer(opts) {
     const s = this.world.spawns[0];
@@ -316,10 +368,21 @@ export class Game {
       this._drawMinimap();
       this._updateHUD();
     }
+    this.world?.update(dt);
     this.effects.update(dt);
     this.viewModel.update(dt, this._speed2D() > 0.5, this.ads ? 1 : 0);
     this.renderer.render(this.scene, this.camera);
     this._fps(now);
+  }
+  applyGraphics() {
+    const quality = this.settings.graphics || 'medium';
+    const pixel = quality === 'low' ? 1 : quality === 'medium' ? 1.35 : 1.75;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, pixel));
+    this.renderer.shadowMap.enabled = quality !== 'low';
+    this.sun.castShadow = quality !== 'low';
+    this.sun.shadow.mapSize.set(quality === 'high' ? 2048 : 1024, quality === 'high' ? 2048 : 1024);
+    this.sun.shadow.needsUpdate = true;
+    this.world?.setQuality(quality);
   }
   _speed2D() { return Math.hypot(this.vel.x, this.vel.z); }
   _updatePlayer(dt) {

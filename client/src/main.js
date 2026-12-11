@@ -146,6 +146,7 @@ function init() {
     Settings.data.showFps = $('set-fps').checked;
     Settings.data.cross = $('set-cross').value;
     Settings.save();
+    game?.applyGraphics();
     audio.setVolume(Settings.data.volume);
     audio.musicOn = Settings.data.music;
     applyCrosshair();
@@ -203,6 +204,10 @@ function init() {
   });
   net.on('error', (e) => { toast('Connection error: ' + e.message); $('online-status').textContent = 'Error: ' + e.message; });
   net.on('leave', () => { $('online-status').textContent = 'Disconnected'; });
+
+  // Let the title screen live inside the same real-time 3D world as a match.
+  const titleGame = ensureGame();
+  titleGame.showMenuPreview('city');
 
   // First user gesture unlocks audio
   addEventListener('pointerdown', () => audio.init(), { once: true });
